@@ -197,7 +197,11 @@ both, as GitHub checks it before any job runs. ghcr.io creates a new chart packa
 |---|---|---|
 | `version` | `latest` | `latest` checks the chart only. Anything else must be semver; a leading `v` is dropped. |
 | `chart` | `.` | Path to the chart in the caller's repo. |
+| `values` | `''` | Values file for lint and template, for charts with required values. |
 | `helm_version` | pinned | Helm release. |
+
+Library charts are linted and packaged but not rendered. Without a `.helmignore`, the package leaves out `.git/` and
+`.github/`.
 
 Output: `chart`, the pushed `oci://` reference.
 

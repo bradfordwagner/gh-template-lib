@@ -13,6 +13,10 @@ on:
         description: Path to the chart, relative to the caller's repo root.
         type: string
         default: .
+      values:
+        description: Values file for lint and template, relative to the caller's repo root. For charts with required values.
+        type: string
+        default: ''
       helm_version:
         description: Helm release to use.
         type: string
@@ -42,27 +46,53 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: ${{ inputs.helm_version }}
+      # before the dependencies, which can be private charts on ghcr.io
+      - name: login=ghcr.io
+        env:
+          USERNAME: ${{ github.actor }}
+          PASSWORD: ${{ github.token }}
+        run: helm registry login ghcr.io --username "$USERNAME" --password-stdin <<<"$PASSWORD"
       - name: dependencies
         id: dependencies
         env:
           CHART: ${{ inputs.chart }}
         run: |
           set -euo pipefail
-          # with a Chart.lock, `dependency build` only resolves http repos that were added by name
-          i=0
-          while read -r url; do
-            helm repo add "dependency-$i" "$url"
-            i=$((i + 1))
-          done < <(yq '[.dependencies[].repository | select(test("^https?://"))] | unique | .[]' "$CHART/Chart.yaml")
-          helm dependency build "$CHART"
+          n=0
+          # build <chart dir>: `helm dependency build` neither adds the http repos a lock file needs, nor builds the
+          # dependencies of file:// charts
+          build() {
+            local dir=$1 file repo repos=''
+            # requirements.yaml is where apiVersion v1 charts list them
+            for file in Chart.yaml requirements.yaml; do
+              if [ -f "$dir/$file" ]; then repos+=$(yq '.dependencies[].repository // ""' "$dir/$file")$'\n'; fi
+            done
+            while read -r repo; do
+              case "$repo" in
+                http://* | https://*) n=$((n + 1)); helm repo add "dependency-$n" "$repo" ;;
+                file://*) build "$dir/${repo#file://}" ;;
+              esac
+            done <<<"$repos"
+            helm dependency build "$dir"
+          }
+          build "$CHART"
       - name: lint
         env:
           CHART: ${{ inputs.chart }}
-        run: helm lint "$CHART"
+          VALUES: ${{ inputs.values }}
+        run: helm lint "$CHART" ${VALUES:+--values "$VALUES"}
       - name: template
+        id: template
         env:
           CHART: ${{ inputs.chart }}
-        run: helm template release-name "$CHART"
+          VALUES: ${{ inputs.values }}
+        run: |
+          set -euo pipefail
+          if [ "$(yq '.type' "$CHART/Chart.yaml")" = library ]; then
+            echo "library charts cannot be rendered, skipping"
+            exit 0
+          fi
+          helm template release-name "$CHART" ${VALUES:+--values "$VALUES"}
       - name: package
         id: package
         env:
@@ -71,15 +101,17 @@ jobs:
         run: |
           set -euo pipefail
           set --
-          if [ "$VERSION" != latest ]; then set -- --version "${VERSION#v}"; fi
+          if [ "$VERSION" != latest ]; then
+            if ! [[ "${VERSION#v}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]; then
+              echo "::error::version must be 'latest' or semver, got '$VERSION'"
+              exit 1
+            fi
+            set -- --version "${VERSION#v}"
+          fi
+          # a chart at the repo root would otherwise ship these
+          if [ ! -f "$CHART/.helmignore" ]; then printf '.git/\n.github/\n' > "$CHART/.helmignore"; fi
           mkdir -p "$RUNNER_TEMP/chart"
           helm package "$CHART" --destination "$RUNNER_TEMP/chart" "$@"
-      - name: login=ghcr.io
-        if: inputs.version != 'latest'
-        env:
-          USERNAME: ${{ github.actor }}
-          PASSWORD: ${{ github.token }}
-        run: helm registry login ghcr.io --username "$USERNAME" --password-stdin <<<"$PASSWORD"
       - name: push
         id: push
         if: inputs.version != 'latest'

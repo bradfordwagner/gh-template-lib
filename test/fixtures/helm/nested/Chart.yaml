@@ -1,0 +1,10 @@
+apiVersion: v2
+name: nested
+type: application
+version: 0.1.0
+dependencies:
+  - name: child
+    version: 0.1.0
+    repository: file://child
+  - name: local
+    version: 0.1.0
