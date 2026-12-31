@@ -81,7 +81,8 @@ upstream:
 
 Each entry builds `FROM <upstream.repo>:<upstream.tag>-<os>`, copies the repo (minus `.git`) into `/src`, then runs
 `ansible-galaxy install -r` for `requirements.yml` and `meta/requirements.yml`, and `ansible-playbook` for `test.yml`
-and `playbook.yml`, each only if present, in that order. Like Dagger, it sets no `WORKDIR`: the commands run in
+and `playbook.yml`, each only if present, in that order. Before the first playbook it runs `apt-get update` where
+`apt-get` exists, so a stale package index in the upstream image cannot 404. Like Dagger, it sets no `WORKDIR`: the commands run in
 the upstream image's own (`/src` for `ghcr.io/bradfordwagner/ansible`). Pushes
 `<target_repo>:<version>-<os>` (multi-arch) and its per-arch tags. Inputs are the same as mirror's.
 
@@ -152,6 +153,7 @@ FROM <upstream.repo>:<upstream.tag>-<os>
 COPY . /src
 RUN ["ansible-galaxy","install","-r","requirements.yml"]       # each line only if the file exists
 RUN ["ansible-galaxy","install","-r","meta/requirements.yml"]
+RUN ["sh","-c","if command -v apt-get >/dev/null; then apt-get update; fi"]  # only if a playbook exists
 RUN ["ansible-playbook","test.yml"]
 RUN ["ansible-playbook","playbook.yml"]
 ```

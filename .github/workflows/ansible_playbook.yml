@@ -213,6 +213,10 @@ jobs:
             for f in requirements.yml meta/requirements.yml; do
               if [ -f "$f" ]; then echo "RUN [\"ansible-galaxy\", \"install\", \"-r\", \"$f\"]"; fi
             done
+            # the upstream's baked apt index goes stale and its .debs 404; no-op on alpine and arch
+            if [ -f test.yml ] || [ -f playbook.yml ]; then
+              echo 'RUN ["sh", "-c", "if command -v apt-get >/dev/null; then apt-get update; fi"]'
+            fi
             for f in test.yml playbook.yml; do
               if [ -f "$f" ]; then echo "RUN [\"ansible-playbook\", \"$f\"]"; fi
             done

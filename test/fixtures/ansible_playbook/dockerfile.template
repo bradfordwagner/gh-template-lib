@@ -1,4 +1,5 @@
 FROM ghcr.io/example/ansible:6.6-alpine_3.24
 COPY . /src
 RUN ["ansible-galaxy", "install", "-r", "requirements.yml"]
+RUN ["sh", "-c", "if command -v apt-get >/dev/null; then apt-get update; fi"]
 RUN ["ansible-playbook", "playbook.yml"]
