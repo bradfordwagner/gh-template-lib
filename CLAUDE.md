@@ -10,6 +10,8 @@ its contract, so a template switches by replacing its jobs with one `uses:` line
 
 - `.github/workflows/<flavor>.yml`: one reusable workflow per `flavor:` value (`mirror`, `custom`,
   `ansible_playbook`, `ansible_role`). All four flavors are implemented; `ansible_role` is test-only and pushes nothing.
+- `.github/workflows/helm.yml`: checks a Helm chart, and pushes it on tag builds. Not a flavor: no `config.yaml`, no
+  `product` job, and nothing to match in `dagger-container-builds`.
 - `.github/workflows/ci.yml`: this repo's own CI (yamllint, actionlint with shellcheck, tests). Not callable.
 - `test/`: shell tests. `test/fixtures/<flavor>/` holds configs and expected outputs.
 - `docs/migration.md`: the plan for moving each template off Dagger.
@@ -75,6 +77,7 @@ template only after its pin is bumped (Renovate does this).
 ./test/ansible_playbook-product.sh
 ./test/custom-product.sh
 ./test/ansible_role-product.sh
+./test/helm-chart.sh
 yamllint --strict .
 actionlint            # with shellcheck on PATH, it also lints run: blocks
 ```

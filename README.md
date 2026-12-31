@@ -13,6 +13,8 @@ Each flavor is one reusable workflow, named after the `flavor:` in `config.yaml`
 | `ansible_playbook` | `.github/workflows/ansible_playbook.yml` | implemented |
 | `ansible_role` | `.github/workflows/ansible_role.yml` | implemented (test only, pushes nothing) |
 
+Helm charts have their own workflow, `.github/workflows/helm.yml`. It has no `config.yaml`; see [`helm`](#helm).
+
 Every flavor runs the same pipeline: `product` expands `builds × archs` into a matrix, one `builds` job per entry
 pushes `<target_image>-<os>_<arch>`, and `manifest` combines those into the multi-arch `<target_image>`.
 
@@ -163,6 +165,42 @@ ran them. The `product` entry fields, in order: `arch`, `os`, `runner`, `target_
 `index`, `display` (`<index>:<os>-<version>(<arch>)`). Inputs are mirror's, minus the ghcr.io login; outputs:
 `product` only. Galaxy import stays a job in the caller, `needs: container`.
 
+## `helm`
+
+Checks one Helm chart: `helm dependency build`, `helm lint`, `helm template` and `helm package`. With any `version`
+other than `latest` it also pushes the package to `oci://ghcr.io/<owner>/charts/<chart name>:<version>`.
+
+`helm_branches.yml` in a chart repo:
+
+```yaml
+name: helm-branches
+on:
+  push:
+    branches:
+      - '**'
+    tags-ignore:
+      - '**'
+  workflow_dispatch: {}
+jobs:
+  helm:
+    uses: bradfordwagner/gh-template-lib/.github/workflows/helm.yml@0.4.0
+    permissions:
+      contents: read
+      packages: write
+```
+
+`helm_tags.yml` is the same with `on: push: tags: ['*']` and `with: version: ${{ github.ref_name }}`. The tag becomes
+the chart version, so `version:` in `Chart.yaml` only applies to branch builds. The caller grants `packages: write` in
+both, as GitHub checks it before any job runs. ghcr.io creates a new chart package as private.
+
+| Input | Default | |
+|---|---|---|
+| `version` | `latest` | `latest` checks the chart only. Anything else must be semver; a leading `v` is dropped. |
+| `chart` | `.` | Path to the chart in the caller's repo. |
+| `helm_version` | pinned | Helm release. |
+
+Output: `chart`, the pushed `oci://` reference.
+
 ## Releasing
 
 Tag semver from `main`. A breaking input or product-contract change is a major bump. A lib tag reaches images
@@ -190,6 +228,7 @@ Push tags one at a time. GitHub fires no tag workflows when more than three tags
 ./test/ansible_playbook-product.sh
 ./test/custom-product.sh
 ./test/ansible_role-product.sh
+./test/helm-chart.sh       # needs helm and yq v4; downloads one public chart
 yamllint --strict .
 actionlint
 ```
