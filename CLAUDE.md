@@ -59,6 +59,9 @@ fixtures are the generated ones with the arm64 runner swapped. ansible_role entr
   them. Tool versions sit under a `# renovate:` comment on the line above.
 - Hosted runner names are pinned (`ubuntu-26.04`), never `-latest`.
 - `buildx build` runs with `--provenance=false --sbom=false` so each per-arch tag is a single image manifest.
+- Build and push are separate steps: `build=` writes an OCI layout to `$RUNNER_TEMP/image`, `push=` copies it with
+  `imagetools create --prefer-index=false` and retries. Never put a build in the push step; a retry must not rebuild.
+  `test/push.sh` runs both steps of every image workflow against a registry that rejects the first manifests.
 - The registry caches are optional and off by default; refer to them only by their `host.k3d.internal:500x`
   address.
 
@@ -75,6 +78,7 @@ template only after its pin is bumped (Renovate does this).
 ./test/ansible_playbook-product.sh
 ./test/custom-product.sh
 ./test/ansible_role-product.sh
+./test/push.sh        # needs docker with buildx, and python3
 yamllint --strict .
 actionlint            # with shellcheck on PATH, it also lints run: blocks
 ```

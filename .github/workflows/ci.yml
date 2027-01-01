@@ -48,3 +48,5 @@ jobs:
         run: ./test/custom-product.sh
       - name: ansible_role product
         run: ./test/ansible_role-product.sh
+      - name: push retry
+        run: ./test/push.sh
