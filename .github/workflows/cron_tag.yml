@@ -1,0 +1,53 @@
+name: cron_tag
+on:
+  workflow_call:
+    outputs:
+      version:
+        description: The patch version just tagged. Pass it as `version` to a flavor workflow.
+        value: ${{ jobs.tag.outputs.version }}
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    name: tag
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      # keeps its credentials: the next step pushes a tag
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: tag next patch
+        id: tag
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          default=$(git ls-remote --symref origin HEAD | awk '$1 == "ref:" {print $2}')
+          if [ "$REF" != "$default" ]; then
+            echo "::error::cron_tag releases only from $default, got $REF"
+            exit 1
+          fi
+          # finals only: betas and other tags do not count
+          latest=$(git tag --list | { grep -E '^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$' || true; } | sort -V | tail -n 1)
+          if [ -z "$latest" ]; then
+            echo "::error::no X.Y.Z tag to count up from; cut the first release by hand"
+            exit 1
+          fi
+          # re-running an old run checks out its old commit, which must not come out as the newest version
+          if ! git merge-base --is-ancestor "refs/tags/$latest" HEAD; then
+            echo "::error::this commit does not contain $latest, so it cannot follow it; start a new run instead"
+            exit 1
+          fi
+          next=${latest%.*}.$((${latest##*.} + 1))
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "$next" -m "chore: scheduled rebuild after $latest"
+          git push origin "refs/tags/$next"
+          echo "version=$next" >> "$GITHUB_OUTPUT"
+          echo "tagged $next, after $latest" >> "$GITHUB_STEP_SUMMARY"

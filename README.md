@@ -49,6 +49,43 @@ jobs:
 The caller job must grant `packages: write`: a called workflow can only narrow the caller's token, never widen
 it. Images are pushed to ghcr.io with the caller's `GITHUB_TOKEN`; no secrets are needed.
 
+### Scheduled rebuilds
+
+`cron_tag.yml` tags the next patch version, and the flavor workflow then builds it. GitHub runs a schedule only from
+the repo that owns it, so each repo carries its own `container_cron.yml`:
+
+```yaml
+name: container-cron
+on:
+  schedule:
+    - cron: '23 9 * * 1'     # Mondays, UTC
+  workflow_dispatch: {}
+jobs:
+  tag:
+    uses: bradfordwagner/gh-template-lib/.github/workflows/cron_tag.yml@<lib-tag>
+    permissions:
+      contents: write
+  container:
+    needs: tag
+    uses: bradfordwagner/gh-template-lib/.github/workflows/custom.yml@<lib-tag>
+    permissions:
+      contents: read
+      packages: write
+    with:
+      version: ${{ needs.tag.outputs.version }}
+```
+
+- Each run releases a new patch version, which Renovate offers to the repos that pin the image. It does not touch
+  `latest`.
+- It releases the default branch as it stands, including merged changes that have no tag yet. Disable the schedule
+  while that branch holds a beta of a minor or major release.
+- It counts up from the highest `X.Y.Z` tag. Betas do not count, and the first release is cut by hand.
+- The tag comes before the build, as in a release by hand, so a version number is never built from two commits. If a
+  build fails, use "Re-run failed jobs". Re-running all jobs tags another version.
+- `container_tags.yml` does not run as well: a tag pushed with `GITHUB_TOKEN` starts no other workflow. So an
+  `ansible_role` repo also needs its Galaxy publish job here, `needs: [tag, container]`.
+- GitHub disables schedules in a public repo after 60 days without activity.
+
 ## `config.yaml` (mirror)
 
 ```yaml
@@ -195,6 +232,7 @@ Push tags one at a time. GitHub fires no tag workflows when more than three tags
 ./test/ansible_playbook-product.sh
 ./test/custom-product.sh
 ./test/ansible_role-product.sh
+./test/cron_tag.sh
 ./test/push.sh             # also needs docker with buildx, and python3
 yamllint --strict .
 actionlint
