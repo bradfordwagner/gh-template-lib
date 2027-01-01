@@ -16,6 +16,11 @@ Each flavor is one reusable workflow, named after the `flavor:` in `config.yaml`
 Every flavor runs the same pipeline: `product` expands `builds × archs` into a matrix, one `builds` job per entry
 pushes `<target_image>-<os>_<arch>`, and `manifest` combines those into the multi-arch `<target_image>`.
 
+Each `builds` job builds and pushes in separate steps. The build step writes the finished image to the runner's disk,
+and the push step copies it to the registry, up to three times with 30 seconds between tries. ghcr.io now and then
+rejects a manifest with `blob unknown to registry` right after accepting its layers. A retry only copies the same
+image again, never rebuilds it, and a failed build still fails at once. The push step needs buildx 0.33 or later.
+
 ## Usage
 
 `container_branches.yml` in a mirror template:
@@ -190,6 +195,7 @@ Push tags one at a time. GitHub fires no tag workflows when more than three tags
 ./test/ansible_playbook-product.sh
 ./test/custom-product.sh
 ./test/ansible_role-product.sh
+./test/push.sh             # also needs docker with buildx, and python3
 yamllint --strict .
 actionlint
 ```

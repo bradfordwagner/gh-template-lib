@@ -230,9 +230,33 @@ jobs:
             --file "$RUNNER_TEMP/Dockerfile" \
             --provenance=false \
             --sbom=false \
-            --output "type=image,push=true,oci-mediatypes=true" \
-            --tag "$TARGET-${ARCH//\//_}" \
+            --output "type=oci,tar=false,dest=$RUNNER_TEMP/image" \
             .
+      - name: push=${{ matrix.product.arch }}
+        env:
+          TARGET: ${{ matrix.product.target_image }}
+          ARCH: ${{ matrix.product.arch }}
+        run: |
+          set -euo pipefail
+          # ghcr.io sometimes rejects a manifest because it does not see the layers it just accepted yet, and buildx
+          # does not retry that. This step only copies the finished image, so a retry never rebuilds it
+          layout=$RUNNER_TEMP/image
+          digest=$(jq -er '.manifests[0].digest' "$layout/index.json")
+          attempts=3
+          for ((i = 1; i <= attempts; i++)); do
+            if docker buildx imagetools create \
+              --prefer-index=false \
+              --tag "$TARGET-${ARCH//\//_}" \
+              "oci-layout://$layout@$digest"; then
+              exit 0
+            fi
+            if [ "$i" -lt "$attempts" ]; then
+              echo "::warning::push $i of $attempts failed, retrying in 30s"
+              sleep 30
+            fi
+          done
+          echo "::error::push failed $attempts times"
+          exit 1
 
   manifest:
     name: manifest
