@@ -58,7 +58,7 @@ the repo that owns it, so each repo carries its own `container_cron.yml`:
 name: container-cron
 on:
   schedule:
-    - cron: '23 9 * * 1'     # Mondays, UTC
+    - cron: '23 23 * * 0'    # Sundays, UTC
   workflow_dispatch: {}
 jobs:
   tag:
@@ -75,6 +75,8 @@ jobs:
       version: ${{ needs.tag.outputs.version }}
 ```
 
+- Pick a time well before the daily Renovate run (07:37 UTC), so the new image is ready for it. GitHub can start a
+  schedule hours late.
 - Each run releases a new patch version, which Renovate offers to the repos that pin the image. It does not touch
   `latest`.
 - It releases the default branch as it stands, including merged changes that have no tag yet. Disable the schedule
